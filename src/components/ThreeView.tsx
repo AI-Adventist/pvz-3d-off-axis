@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
+import React, { useRef, useEffect, forwardRef, useImperativeHandle, memo } from 'react';
 import { ThreeSceneManager } from '../utils/threeScene';
 import { HeadPose } from '../utils/headPose';
 import { CalibrationData } from '../utils/calibration';
@@ -16,9 +16,11 @@ export interface ThreeViewHandle {
   getModelPosition: () => { x: number; y: number; z: number };
   getModelScale: () => number;
   getModelRotation: () => { x: number; y: number; z: number };
+  getCurrentFps: () => number;
 }
 
-const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose }, ref) => {
+// Round 5: Combine memo with forwardRef for optimal performance
+const ThreeView = memo(forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneManagerRef = useRef<ThreeSceneManager | null>(null);
 
@@ -102,6 +104,13 @@ const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose }, ref
       }
       return { x: 0, y: -0.628, z: 0 };
     },
+    // Round 5: Add FPS getter for monitoring
+    getCurrentFps: () => {
+      if (sceneManagerRef.current) {
+        return sceneManagerRef.current.getCurrentFps();
+      }
+      return 0;
+    },
   }));
 
   return (
@@ -111,8 +120,9 @@ const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose }, ref
       style={{ touchAction: 'none' }}
     />
   );
-});
+}));
 
+// Round 5: Set display name for memo + forwardRef component
 ThreeView.displayName = 'ThreeView';
 
 export default ThreeView;

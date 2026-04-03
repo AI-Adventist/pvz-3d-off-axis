@@ -1,11 +1,16 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Maximize, Minimize, Settings, Bug } from 'lucide-react';
+import { Maximize, Minimize, Settings, Bug, Zap, Gamepad2 } from 'lucide-react';
 import FaceMeshView from './components/FaceMeshView';
+import FaceMeshViewOptimized from './components/FaceMeshViewOptimized';
 import ThreeView, { ThreeViewHandle } from './components/ThreeView';
+import PVZGameView from './components/PVZGameView';
 import CalibrationWizard from './components/CalibrationWizard';
 import ShoeControlPanel from './components/ShoeControlPanel';
 import { HeadPose, HeadPoseTracker } from './utils/headPose';
 import { calibrationManager, CalibrationData } from './utils/calibration';
+import { scheduleIdleTask, IdleScheduler } from './utils/idleCallback';
+
+type PerformanceMode = 'high-performance' | 'high-precision';
 
 function App() {
   const [isCdnAvailable, setIsCdnAvailable] = useState(true);
@@ -13,8 +18,11 @@ function App() {
   const [currentHeadPose, setCurrentHeadPose] = useState<HeadPose | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showCalibration, setShowCalibration] = useState(false);
-  const [calibration, setCalibration] = useState<CalibrationData>(calibrationManager.getCalibration());
+  const [_calibration, setCalibration] = useState<CalibrationData>(calibrationManager.getCalibration());
   const [debugMode, setDebugMode] = useState(false);
+  const [performanceMode, setPerformanceMode] = useState<PerformanceMode>('high-performance');
+  const [gameMode, setGameMode] = useState(false);
+  
   const [shoePosition, setShoePosition] = useState({ x: 0, y: -0.09, z: -0.03 });
   const [shoeScale, setShoeScale] = useState(0.071);
   const [shoeRotation, setShoeRotation] = useState({ x: 0, y: -0.628, z: 0 });
@@ -22,38 +30,9 @@ function App() {
   const threeViewRef = useRef<ThreeViewHandle>(null);
 
   useEffect(() => {
-    const checkCdnAvailability = async () => {
-      setIsCheckingCdn(true);
-      try {
-        const faceMeshResponse = await fetch(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js',
-          { method: 'HEAD' }
-        );
-
-        const cameraResponse = await fetch(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js',
-          { method: 'HEAD' }
-        );
-
-        const drawingResponse = await fetch(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js',
-          { method: 'HEAD' }
-        );
-
-        setIsCdnAvailable(faceMeshResponse.ok && cameraResponse.ok && drawingResponse.ok);
-      } catch (error) {
-        console.error('Error checking CDN availability:', error);
-        setIsCdnAvailable(false);
-      } finally {
-        setIsCheckingCdn(false);
-      }
-    };
-
-    checkCdnAvailability();
-
-    const intervalId = setInterval(checkCdnAvailability, 60000);
-
-    return () => clearInterval(intervalId);
+    // MediaPipe libraries are now hosted locally, no CDN check needed
+    setIsCdnAvailable(true);
+    setIsCheckingCdn(false);
   }, []);
 
   const handleHeadPoseUpdate = useCallback((rawPose: HeadPose | null) => {
@@ -98,7 +77,6 @@ function App() {
     const handleFullscreenChange = () => {
       setIsFullscreen(!!document.fullscreenElement);
     };
-
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
@@ -122,6 +100,14 @@ function App() {
     if (threeViewRef.current) {
       threeViewRef.current.setDebugMode(newDebugMode);
     }
+  };
+
+  const togglePerformanceMode = () => {
+    setPerformanceMode(prev => prev === 'high-performance' ? 'high-precision' : 'high-performance');
+  };
+
+  const toggleGameMode = () => {
+    setGameMode(prev => !prev);
   };
 
   const handleShoePositionChange = (x: number, y: number, z: number) => {
@@ -164,31 +150,39 @@ function App() {
       <main className="flex-1 relative">
         {!isCheckingCdn && !isCdnAvailable && (
           <div className="absolute top-4 left-4 right-4 z-30 max-w-2xl mx-auto p-3 bg-yellow-50 text-yellow-800 rounded-md">
-            <p className="text-sm">
-              We're having trouble connecting to the required resources. Please check your internet connection.
-            </p>
+            <p className="text-sm">We're having trouble connecting to the required resources. Please check your internet connection.</p>
           </div>
         )}
 
         <div className="absolute inset-0">
-          <ThreeView
-            headPose={currentHeadPose}
-            ref={threeViewRef}
-          />
+          {gameMode ? (
+            <PVZGameView headPose={currentHeadPose} debugMode={debugMode} />
+          ) : (
+            <ThreeView headPose={currentHeadPose} ref={threeViewRef} />
+          )}
         </div>
 
-        <ShoeControlPanel
-          onPositionChange={handleShoePositionChange}
-          onScaleChange={handleShoeScaleChange}
-          onRotationChange={handleShoeRotationChange}
-          initialPosition={shoePosition}
-          initialScale={shoeScale}
-          initialRotation={shoeRotation}
-        />
+        {!gameMode && (
+          <ShoeControlPanel
+            onPositionChange={handleShoePositionChange}
+            onScaleChange={handleShoeScaleChange}
+            onRotationChange={handleShoeRotationChange}
+            initialPosition={shoePosition}
+            initialScale={shoeScale}
+            initialRotation={shoeRotation}
+          />
+        )}
 
         <div className="absolute bottom-4 right-4 z-10 rounded-lg overflow-hidden shadow-2xl border-2 border-white">
           <div className="w-64 h-48">
-            <FaceMeshView onHeadPoseUpdate={handleHeadPoseUpdate} />
+            {performanceMode === 'high-performance' ? (
+              <FaceMeshViewOptimized onHeadPoseUpdate={handleHeadPoseUpdate} targetFps={15} />
+            ) : (
+              <FaceMeshView onHeadPoseUpdate={handleHeadPoseUpdate} />
+            )}
+          </div>
+          <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-50 text-white text-xs px-2 py-1 text-center">
+            {performanceMode === 'high-performance' ? '⚡ Performance Mode' : '🎯 Precision Mode'}
           </div>
         </div>
 
@@ -200,6 +194,15 @@ function App() {
             title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
           >
             {isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
+          </button>
+
+          <button
+            onClick={toggleGameMode}
+            className={`p-1.5 ${gameMode ? 'bg-purple-600' : 'bg-black bg-opacity-50'} hover:bg-opacity-70 text-white rounded transition-colors backdrop-blur-sm`}
+            aria-label="Toggle game mode"
+            title={gameMode ? 'Switch to shoe view' : 'Play PVZ game'}
+          >
+            <Gamepad2 size={14} />
           </button>
 
           <button
@@ -219,6 +222,15 @@ function App() {
           >
             <Bug size={14} />
           </button>
+
+          <button
+            onClick={togglePerformanceMode}
+            className={`p-1.5 ${performanceMode === 'high-performance' ? 'bg-green-600' : 'bg-black bg-opacity-50'} hover:bg-opacity-70 text-white rounded transition-colors backdrop-blur-sm`}
+            aria-label="Toggle performance mode"
+            title={performanceMode === 'high-performance' ? 'Switch to precision mode (640x480)' : 'Switch to performance mode (320x240, 15fps)'}
+          >
+            <Zap size={14} />
+          </button>
         </div>
       </main>
 
@@ -234,3 +246,6 @@ function App() {
 }
 
 export default App;
+
+
+

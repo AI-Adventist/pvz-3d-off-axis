@@ -62,7 +62,7 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
         
         ['camera_utils', 'drawing_utils', 'face_mesh'].forEach(lib => {
           const script = document.createElement('script');
-          script.src = `https://cdn.jsdelivr.net/npm/@mediapipe/${lib}/${lib}.js`;
+          script.src = `/mediapipe/${lib}.js`;
           script.crossOrigin = 'anonymous';
           head.appendChild(script);
         });
@@ -269,6 +269,7 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
       console.log("Starting face detection");
       startFaceMesh();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraReady, isRunning]);
 
   // Handle retry when there's an error
@@ -354,3 +355,4 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
 };
 
 export default FaceMeshView;
+

@@ -4,12 +4,6 @@ export interface HeadPose {
   z: number;
 }
 
-export interface SmoothedHeadPose extends HeadPose {
-  rawX: number;
-  rawY: number;
-  rawZ: number;
-}
-
 export class HeadPoseTracker {
   private smoothedPose: HeadPose = { x: 0, y: 0, z: 1 };
   private smoothingFactor = 0.3;
@@ -69,18 +63,4 @@ export class HeadPoseTracker {
   reset(): void {
     this.smoothedPose = { x: 0.5, y: 0.5, z: 1 };
   }
-}
-
-export function headPoseToCamera(
-  headPose: HeadPose,
-  strengthX: number = 3,
-  strengthY: number = 3,
-  strengthZ: number = 4,
-  baseZ: number = 8
-): { x: number; y: number; z: number } {
-  const cameraX = (0.5 - headPose.x) * strengthX;
-  const cameraY = (0.5 - headPose.y) * strengthY;
-  const cameraZ = baseZ - (headPose.z - 1) * strengthZ;
-
-  return { x: cameraX, y: cameraY, z: cameraZ };
 }

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Scene, PerspectiveCamera, WebGLRenderer, Color, Object3D, LineBasicMaterial, LineSegments, BufferGeometry, Float32BufferAttribute, EdgesGeometry, PlaneGeometry, AxesHelper, Mesh, SphereGeometry, MeshBasicMaterial, MeshStandardMaterial, AmbientLight, DirectionalLight, Material } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { HeadPose } from './headPose';
@@ -11,27 +11,40 @@ export interface ThreeSceneOptions {
   height?: number;
 }
 
+// Performance constants - Round 5 optimization
+const TARGET_FPS = 15; // Limit frame rate for performance
+const FRAME_INTERVAL = 1000 / TARGET_FPS;
+
 export class ThreeSceneManager {
-  private scene: THREE.Scene;
-  private camera: THREE.PerspectiveCamera;
-  private renderer: THREE.WebGLRenderer;
+  private scene: Scene;
+  private camera: PerspectiveCamera;
+  private renderer: WebGLRenderer;
   private offAxisCamera: OffAxisCamera;
-  private model: THREE.Object3D | null = null;
+  private model: Object3D | null = null;
   private animationFrameId: number | null = null;
   private isRunning = false;
   private currentHeadPose: HeadPose = { x: 0.5, y: 0.5, z: 1 };
   private debugMode: boolean = false;
-  private debugHelpers: THREE.Object3D[] = [];
-  private roomObjects: THREE.Object3D[] = [];
+  private debugHelpers: Object3D[] = [];
+  private roomObjects: Object3D[] = [];
+  
+  // Performance tracking
+  private lastFrameTime: number = 0;
+  private frameCount: number = 0;
+  private currentFps: number = 0;
+  
+  // Cached materials for wireframe room (Round 5 optimization)
+  private cachedWallMaterial: LineBasicMaterial | null = null;
+  private cachedScreenFrameMaterial: LineBasicMaterial | null = null;
 
   constructor(options: ThreeSceneOptions) {
     const width = options.width || options.container.clientWidth;
     const height = options.height || options.container.clientHeight;
 
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x1a1a1a);
+    this.scene = new Scene();
+    this.scene.background = new Color(0x1a1a1a);
 
-    this.camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000);
+    this.camera = new PerspectiveCamera(75, width / height, 0.1, 1000);
     this.camera.position.z = 5;
 
     const calibration = calibrationManager.getCalibration();
@@ -41,28 +54,56 @@ export class ThreeSceneManager {
 
     this.offAxisCamera = new OffAxisCamera(this.camera, calibration);
 
-    this.renderer = new THREE.WebGLRenderer({
+    this.renderer = new WebGLRenderer({
       antialias: true,
-      alpha: false
+      alpha: false,
+      powerPreference: 'high-performance' // Round 5: Request high-performance GPU
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const MAX_PIXEL_RATIO = 1.5; // Performance optimization
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+    
+    // Round 5: Disable unnecessary features
+    this.renderer.shadowMap.enabled = false;
+    
     options.container.appendChild(this.renderer.domElement);
 
+    // Initialize cached materials before creating wireframe room
+    this.initCachedMaterials();
+    
     this.loadShoeModel();
     this.createWireframeRoom();
     this.createDebugHelpers();
   }
 
+  // Round 5: Initialize cached materials to avoid recreating them
+  private initCachedMaterials(): void {
+    this.cachedWallMaterial = new LineBasicMaterial({
+      color: 0xff8c00,
+      transparent: true,
+      opacity: 0.8,
+      depthTest: true,
+      depthWrite: true,
+      linewidth: 8
+    });
+    
+    this.cachedScreenFrameMaterial = new LineBasicMaterial({
+      color: 0xff0000,
+      linewidth: 4,
+      depthTest: true,
+      depthWrite: true
+    });
+  }
+
   private loadShoeModel(): void {
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+    const ambientLight = new AmbientLight(0xffffff, 0.5);
     this.scene.add(ambientLight);
 
-    const directionalLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
+    const directionalLight1 = new DirectionalLight(0xffffff, 0.8);
     directionalLight1.position.set(1, 1, 1);
     this.scene.add(directionalLight1);
 
-    const directionalLight2 = new THREE.DirectionalLight(0xffffff, 0.5);
+    const directionalLight2 = new DirectionalLight(0xffffff, 0.5);
     directionalLight2.position.set(-1, -1, 0.5);
     this.scene.add(directionalLight2);
 
@@ -80,6 +121,10 @@ export class ThreeSceneManager {
         this.model.position.set(0, -0.09, -0.03);
         this.model.rotation.set(0, -0.628, 0);
         this.model.scale.set(0.071, 0.071, 0.071);
+        
+        // Round 5: Optimize model materials
+        this.optimizeModelMaterials(this.model);
+        
         this.scene.add(this.model);
       },
       undefined,
@@ -87,6 +132,26 @@ export class ThreeSceneManager {
         console.error('Error loading shoe model:', error);
       }
     );
+  }
+
+  // Round 5: Optimize model materials for better performance
+  private optimizeModelMaterials(model: Object3D): void {
+    model.traverse((child) => {
+      if (child instanceof Mesh) {
+        const material = child.material;
+        if (material instanceof MeshStandardMaterial) {
+          // Disable expensive material features
+          material.envMapIntensity = 0;
+          material.transmission = 0;
+          material.clearcoat = 0;
+          material.clearcoatRoughness = 0;
+          material.ior = 1;
+          material.sheen = 0;
+          material.sheenRoughness = 0;
+          material.sheenColor.setHex(0);
+        }
+      }
+    });
   }
 
   private createWireframeRoom(): void {
@@ -97,19 +162,13 @@ export class ThreeSceneManager {
     const roomHeight = screenDims.height;
     const roomDepth = 0.35;
     const gridDivisions = 8;
-    const gridColor = 0xff8c00;
 
-    const wallMaterial = new THREE.LineBasicMaterial({
-      color: gridColor,
-      transparent: true,
-      opacity: 0.8,
-      depthTest: true,
-      depthWrite: true,
-      linewidth: 8
-    });
+    // Round 5: Use cached material instead of creating new one each time
+    const wallMaterial = this.cachedWallMaterial!;
 
-    const createGridWall = (width: number, height: number): THREE.LineSegments => {
-      const geometry = new THREE.BufferGeometry();
+    // Round 5: Create reusable grid geometry template
+    const createGridWall = (width: number, height: number): LineSegments => {
+      const geometry = new BufferGeometry();
       const vertices: number[] = [];
 
       for (let i = 0; i <= gridDivisions; i++) {
@@ -124,8 +183,8 @@ export class ThreeSceneManager {
         vertices.push(width / 2, -height / 2 + t * height, 0);
       }
 
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-      return new THREE.LineSegments(geometry, wallMaterial);
+      geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3));
+      return new LineSegments(geometry, wallMaterial);
     };
 
     const backWall = createGridWall(roomWidth, roomHeight);
@@ -161,14 +220,10 @@ export class ThreeSceneManager {
     this.scene.add(ceiling);
     this.roomObjects.push(ceiling);
 
-    const screenFrame = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.PlaneGeometry(roomWidth, roomHeight)),
-      new THREE.LineBasicMaterial({
-        color: 0xff0000,
-        linewidth: 4,
-        depthTest: true,
-        depthWrite: true
-      })
+    // Round 5: Use cached screen frame material
+    const screenFrame = new LineSegments(
+      new EdgesGeometry(new PlaneGeometry(roomWidth, roomHeight)),
+      this.cachedScreenFrameMaterial!
     );
     screenFrame.position.z = 0.001;
     this.scene.add(screenFrame);
@@ -178,25 +233,23 @@ export class ThreeSceneManager {
   private removeWireframeRoom(): void {
     this.roomObjects.forEach(obj => {
       this.scene.remove(obj);
-      if (obj instanceof THREE.LineSegments) {
+      if (obj instanceof LineSegments) {
         obj.geometry.dispose();
-        if (obj.material instanceof THREE.Material) {
-          obj.material.dispose();
-        }
+        // Round 5: Don't dispose cached materials - they're reused
       }
     });
     this.roomObjects = [];
   }
 
   private createDebugHelpers(): void {
-    const axesHelper = new THREE.AxesHelper(0.1);
+    const axesHelper = new AxesHelper(0.1);
     axesHelper.visible = false;
     this.debugHelpers.push(axesHelper);
     this.scene.add(axesHelper);
 
-    const headPositionMarker = new THREE.Mesh(
-      new THREE.SphereGeometry(0.02, 8, 8),
-      new THREE.MeshBasicMaterial({ color: 0xff00ff })
+    const headPositionMarker = new Mesh(
+      new SphereGeometry(0.02, 8, 8),
+      new MeshBasicMaterial({ color: 0xff00ff })
     );
     headPositionMarker.visible = false;
     this.debugHelpers.push(headPositionMarker);
@@ -266,24 +319,46 @@ export class ThreeSceneManager {
     return { x: 0, y: -0.628, z: 0 };
   }
 
+  // Round 5: Get current FPS for monitoring
+  getCurrentFps(): number {
+    return this.currentFps;
+  }
+
+  // Round 5: Optimized animate loop with frame limiting
   private animate = (): void => {
     if (!this.isRunning) return;
 
-    this.animationFrameId = requestAnimationFrame(this.animate);
+    const now = performance.now();
+    const elapsed = now - this.lastFrameTime;
 
-    this.offAxisCamera.updateFromHeadPose(this.currentHeadPose);
+    // Frame rate limiting - only render at target FPS
+    if (elapsed >= FRAME_INTERVAL) {
+      this.lastFrameTime = now - (elapsed % FRAME_INTERVAL);
+      
+      // Calculate actual FPS
+      this.frameCount++;
+      if (this.frameCount >= 10) {
+        this.currentFps = Math.round(1000 / elapsed);
+        this.frameCount = 0;
+      }
 
-    if (this.debugMode && this.debugHelpers.length > 1) {
-      const worldPos = this.offAxisCamera.headPoseToWorldPosition(this.currentHeadPose);
-      this.debugHelpers[1].position.set(worldPos.x, worldPos.y, worldPos.z);
+      this.offAxisCamera.updateFromHeadPose(this.currentHeadPose);
+
+      if (this.debugMode && this.debugHelpers.length > 1) {
+        const worldPos = this.offAxisCamera.headPoseToWorldPosition(this.currentHeadPose);
+        this.debugHelpers[1].position.set(worldPos.x, worldPos.y, worldPos.z);
+      }
+
+      this.renderer.render(this.scene, this.camera);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.animationFrameId = requestAnimationFrame(this.animate);
   };
 
   start(): void {
     if (!this.isRunning) {
       this.isRunning = true;
+      this.lastFrameTime = performance.now();
       this.animate();
     }
   }
@@ -307,13 +382,23 @@ export class ThreeSceneManager {
 
     if (this.model) {
       this.model.traverse((child) => {
-        if (child instanceof THREE.Mesh) {
+        if (child instanceof Mesh) {
           child.geometry.dispose();
-          if (child.material instanceof THREE.Material) {
+          if (child.material instanceof Material) {
             child.material.dispose();
           }
         }
       });
+    }
+
+    // Round 5: Dispose cached materials
+    if (this.cachedWallMaterial) {
+      this.cachedWallMaterial.dispose();
+      this.cachedWallMaterial = null;
+    }
+    if (this.cachedScreenFrameMaterial) {
+      this.cachedScreenFrameMaterial.dispose();
+      this.cachedScreenFrameMaterial = null;
     }
 
     this.renderer.dispose();

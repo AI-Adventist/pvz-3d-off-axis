@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, memo } from 'react';
 import { Sliders } from 'lucide-react';
 
 interface ShoeControlPanelProps {
@@ -10,7 +10,8 @@ interface ShoeControlPanelProps {
   initialRotation: { x: number; y: number; z: number };
 }
 
-const ShoeControlPanel: React.FC<ShoeControlPanelProps> = ({
+// Round 5: React.memo optimization - prevent re-renders when props unchanged
+const ShoeControlPanel: React.FC<ShoeControlPanelProps> = memo(({
   onPositionChange,
   onScaleChange,
   onRotationChange,
@@ -139,6 +140,9 @@ const ShoeControlPanel: React.FC<ShoeControlPanelProps> = ({
       )}
     </div>
   );
-};
+});
+
+// Round 5: Set display name for React.memo component
+ShoeControlPanel.displayName = 'ShoeControlPanel';
 
 export default ShoeControlPanel;
